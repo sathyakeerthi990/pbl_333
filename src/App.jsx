@@ -431,6 +431,7 @@ function RoleSelectPage({ onSelectRole, onBack }) {
 function LoginPage({ role, onConnect, onBack }) {
   const [connecting, setConnecting] = useState(false)
   const [error, setError] = useState('')
+  const [selectedCategory, setSelectedCategory] = useState('Development')
 
   const isClient = role === 'client'
 
@@ -444,7 +445,7 @@ function LoginPage({ role, onConnect, onBack }) {
     try {
       const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' })
       if (accounts.length > 0) {
-        onConnect(accounts[0])
+        onConnect(accounts[0], selectedCategory)
       } else {
         setError('No accounts found. Please unlock your MetaMask wallet.')
       }
@@ -457,14 +458,14 @@ function LoginPage({ role, onConnect, onBack }) {
     } finally {
       setConnecting(false)
     }
-  }, [onConnect])
+  }, [onConnect, selectedCategory])
 
   const handleDemoConnect = useCallback(() => {
     const demoAddress = isClient
       ? '0x90F8bf576B78f56475C01A18d9600eA549921234'
       : '0x3C44CdD3e2fE7fB6A278b1239847124963507012'
-    onConnect(demoAddress)
-  }, [isClient, onConnect])
+    onConnect(demoAddress, selectedCategory)
+  }, [isClient, onConnect, selectedCategory])
 
   return (
     <div className="min-h-screen bg-white flex flex-col">
@@ -530,6 +531,25 @@ function LoginPage({ role, onConnect, onBack }) {
 
           {/* MetaMask connect box */}
           <div className="border border-gray-200 p-8 bg-white mb-4">
+            {!isClient && (
+              <div className="mb-6 pb-6 border-b border-gray-100">
+                <label className="block font-mono text-xs tracking-widest uppercase text-gray-600 mb-2 font-bold">Your Specialty / Type</label>
+                <select
+                  value={selectedCategory}
+                  onChange={(e) => setSelectedCategory(e.target.value)}
+                  className="w-full border border-gray-200 px-4 py-3 font-mono text-sm bg-white focus:outline-none focus:border-navy transition-colors cursor-pointer font-bold text-navy"
+                >
+                  <option value="Development">💻 Development (Dev)</option>
+                  <option value="Design">🎨 Design (UX/UI)</option>
+                  <option value="Security">🔒 Security (Auditing)</option>
+                  <option value="Content">✍️ Content &amp; Writing</option>
+                  <option value="Marketing">📈 Marketing</option>
+                </select>
+                <p className="font-mono text-[10px] text-gray-400 mt-1.5 leading-relaxed">
+                  As a worker, you will only see and be assigned projects that match this category.
+                </p>
+              </div>
+            )}
             <div className="flex items-center gap-4 mb-6">
               <MetaMaskIcon />
               <div>
@@ -628,6 +648,7 @@ function ClientDashboard({ address, projects, onPostProject, onAcceptBid, onAppr
   const [postDeadline, setPostDeadline] = useState('')
   const [postTags, setPostTags] = useState('')
   const [postDesc, setPostDesc] = useState('')
+  const [postCategory, setPostCategory] = useState('Development')
   const [postError, setPostError] = useState('')
 
   // Filter projects by current client wallet address
@@ -666,6 +687,7 @@ function ClientDashboard({ address, projects, onPostProject, onAcceptBid, onAppr
       milestone: 'Awaiting Start',
       bids: [],
       due: postDeadline.trim() || '—',
+      category: postCategory,
       tags: postTags
         ? postTags.split(',').map((t) => t.trim()).filter(Boolean)
         : ['Web3', 'Development'],
@@ -682,6 +704,7 @@ function ClientDashboard({ address, projects, onPostProject, onAcceptBid, onAppr
     setPostDeadline('')
     setPostTags('')
     setPostDesc('')
+    setPostCategory('Development')
     setShowPost(false)
   }
 
@@ -773,7 +796,8 @@ function ClientDashboard({ address, projects, onPostProject, onAcceptBid, onAppr
                     </div>
                     <div>
                       <div className="font-bold text-gray-900 text-sm mb-0.5">{p.title}</div>
-                      <div className="font-mono text-xs text-gray-400 flex items-center gap-3">
+                      <div className="font-mono text-xs text-gray-400 flex flex-wrap items-center gap-3">
+                        <span className="bg-navy/5 text-navy px-1.5 py-0.5 border border-navy/15 text-[10px] font-bold uppercase tracking-wider">{p.category || 'Development'}</span>
                         <span>Milestone: {p.milestone}</span>
                         {p.due !== '—' && (
                           <span className="flex items-center gap-1 text-orange-500">
@@ -878,6 +902,21 @@ function ClientDashboard({ address, projects, onPostProject, onAcceptBid, onAppr
                   onChange={(e) => setPostDesc(e.target.value)}
                   className="w-full border border-gray-200 px-4 py-3 font-mono text-sm focus:outline-none focus:border-navy transition-colors resize-none"
                 />
+              </div>
+
+              <div>
+                <label className="block font-mono text-xs tracking-widest uppercase text-gray-600 mb-1.5">Project Category</label>
+                <select
+                  value={postCategory}
+                  onChange={(e) => setPostCategory(e.target.value)}
+                  className="w-full border border-gray-200 px-4 py-3 font-mono text-sm bg-white focus:outline-none focus:border-navy transition-colors cursor-pointer"
+                >
+                  <option value="Development">Development</option>
+                  <option value="Design">Design</option>
+                  <option value="Security">Security</option>
+                  <option value="Content">Content &amp; Writing</option>
+                  <option value="Marketing">Marketing</option>
+                </select>
               </div>
             </div>
             <div className="flex gap-3 mt-6">
@@ -1084,9 +1123,10 @@ function ClientDashboard({ address, projects, onPostProject, onAcceptBid, onAppr
 // WORKER DASHBOARD
 // ─────────────────────────────────────────────────────────────────────────────
 
-function WorkerDashboard({ address, projects, onPlaceBid, onSubmitWork, onLogout }) {
+function WorkerDashboard({ address, projects, workerCategory, onPlaceBid, onSubmitWork, onLogout }) {
   const [bidModal, setBidModal] = useState(null)
   const [submitWorkModal, setSubmitWorkModal] = useState(null)
+  const [filterCategory, setFilterCategory] = useState(workerCategory || 'Development')
 
   // Form states for placing a bid
   const [bidAmount, setBidAmount] = useState('')
@@ -1101,7 +1141,7 @@ function WorkerDashboard({ address, projects, onPlaceBid, onSubmitWork, onLogout
 
   // Filter projects relative to worker
   const activeJobs = projects.filter((p) => p.worker === address && p.status === 'active')
-  const openProjects = projects.filter((p) => p.status === 'pending' && p.client !== address)
+  const openProjects = projects.filter((p) => p.status === 'pending' && p.client !== address && (p.category || 'Development') === filterCategory)
 
   // Compute dynamic stats
   const activeJobsCount = activeJobs.length
@@ -1262,14 +1302,36 @@ function WorkerDashboard({ address, projects, onPlaceBid, onSubmitWork, onLogout
         )}
 
         {/* Open projects grid */}
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="font-mono font-bold text-xs tracking-widest uppercase text-gray-600">Open Projects</h2>
-          <span className="font-mono text-xs text-gray-400">{openProjects.length} available</span>
+        <div className="mb-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-200 pb-4 mb-6">
+            <div>
+              <h2 className="font-mono font-bold text-xs tracking-widest uppercase text-gray-600">Open Projects</h2>
+              <p className="font-mono text-[10px] text-gray-400 mt-1">Showing category: <strong className="text-navy">{filterCategory}</strong> (Your specialty is <span className="underline">{workerCategory}</span>)</p>
+            </div>
+            <div className="flex flex-wrap gap-1 bg-gray-100 p-1 rounded">
+              {['Development', 'Design', 'Security', 'Content', 'Marketing'].map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => setFilterCategory(cat)}
+                  className={`px-3 py-1 text-xs font-mono transition-colors font-bold ${
+                    filterCategory === cat
+                      ? 'bg-navy text-white'
+                      : 'text-gray-500 hover:text-navy hover:bg-gray-200'
+                  }`}
+                >
+                  {cat === workerCategory ? `★ ${cat}` : cat}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-xs text-gray-400">{openProjects.length} projects found</span>
+          </div>
         </div>
         
         {openProjects.length === 0 ? (
           <div className="bg-white border border-gray-200 p-12 text-center w-full">
-            <p className="font-mono text-sm text-gray-400">No open projects currently available.</p>
+            <p className="font-mono text-sm text-gray-400">No open projects in the "{filterCategory}" category currently available.</p>
           </div>
         ) : (
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -1279,7 +1341,12 @@ function WorkerDashboard({ address, projects, onPlaceBid, onSubmitWork, onLogout
                 <div key={p.id} className="bg-white border border-gray-200 p-6 hover:border-navy/40 hover:shadow-md transition-all group flex flex-col justify-between">
                   <div>
                     <div className="flex items-start justify-between mb-4">
-                      <h3 className="font-bold text-base text-gray-900 group-hover:text-navy transition-colors">{p.title}</h3>
+                      <div>
+                        <span className="bg-navy/5 text-navy px-1.5 py-0.5 border border-navy/15 text-[10px] font-bold uppercase tracking-wider block mb-1.5 w-max">
+                          {p.category || 'Development'}
+                        </span>
+                        <h3 className="font-bold text-base text-gray-900 group-hover:text-navy transition-colors">{p.title}</h3>
+                      </div>
                       <span className="font-mono font-bold text-navy text-sm whitespace-nowrap ml-3">{p.budget}</span>
                     </div>
                     {p.description && (
@@ -1480,6 +1547,7 @@ const DEFAULT_PROJECTS = [
     ],
     due: '3 days',
     tags: ['React', 'Web3'],
+    category: 'Design',
     posted: '2h ago',
     client: '0x90F8bf576B78f56475C01A18d9600eA549921234',
     worker: '0x3C44CdD3e2fE7fB6A278b1239847124963507012',
@@ -1498,6 +1566,7 @@ const DEFAULT_PROJECTS = [
     ],
     due: '—',
     tags: ['Solidity', 'Security'],
+    category: 'Security',
     posted: '5h ago',
     client: '0x90F8bf576B78f56475C01A18d9600eA549921234',
     description: 'Need a security audit for a token vesting contract. Looking for reports detailing reentrancy risk, access control issues, and gas optimizations.'
@@ -1513,6 +1582,7 @@ const DEFAULT_PROJECTS = [
     ],
     due: '—',
     tags: ['Next.js', 'IPFS'],
+    category: 'Development',
     posted: '1d ago',
     client: '0x90F8bf576B78f56475C01A18d9600eA549921234',
     worker: '0x3C44CdD3e2fE7fB6A278b1239847124963507012',
@@ -1541,6 +1611,7 @@ export default function App() {
   const [page, setPage] = useState('landing')
   const [role, setRole] = useState(null)   // 'client' | 'worker'
   const [wallet, setWallet] = useState(null)
+  const [workerCategory, setWorkerCategory] = useState('Development')
   const [projects, setProjects] = useState(DEFAULT_PROJECTS)
   const [synced, setSynced] = useState(false)
 
@@ -1562,8 +1633,19 @@ export default function App() {
   }, [])
 
   const handleSelectRole = (r) => { setRole(r); setPage('login') }
-  const handleConnect = (address) => { setWallet(address); setPage('dashboard') }
-  const handleLogout = () => { setWallet(null); setRole(null); setPage('landing') }
+  const handleConnect = (address, category) => {
+    setWallet(address)
+    if (category) {
+      setWorkerCategory(category)
+    }
+    setPage('dashboard')
+  }
+  const handleLogout = () => {
+    setWallet(null)
+    setRole(null)
+    setWorkerCategory('Development')
+    setPage('landing')
+  }
 
   // Add new project
   const handlePostProject = useCallback(async (newProject) => {
@@ -1635,7 +1717,7 @@ export default function App() {
       return role === 'client' ? (
         <ClientDashboard address={wallet} projects={projects} onPostProject={handlePostProject} onAcceptBid={handleAcceptBid} onApproveWork={handleApproveWork} onLogout={handleLogout} />
       ) : (
-        <WorkerDashboard address={wallet} projects={projects} onPlaceBid={handlePlaceBid} onSubmitWork={handleSubmitWork} onLogout={handleLogout} />
+        <WorkerDashboard address={wallet} projects={projects} workerCategory={workerCategory} onPlaceBid={handlePlaceBid} onSubmitWork={handleSubmitWork} onLogout={handleLogout} />
       )
     }
     return null
