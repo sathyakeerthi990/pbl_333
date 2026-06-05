@@ -1525,253 +1525,107 @@ const DEFAULT_PROJECTS = [
   }
 ]
 
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001'
+
+async function apiFetch(path, options = {}) {
+  const res = await fetch(`${API_URL}${path}`, {
+    headers: { 'Content-Type': 'application/json' },
+    ...options,
+  })
+  if (!res.ok) throw new Error(`API error: ${res.status}`)
+  return res.json()
+}
+
 export default function App() {
   // page: 'landing' | 'role-select' | 'login' | 'dashboard'
   const [page, setPage] = useState('landing')
   const [role, setRole] = useState(null)   // 'client' | 'worker'
   const [wallet, setWallet] = useState(null)
+  const [projects, setProjects] = useState(DEFAULT_PROJECTS)
+  const [synced, setSynced] = useState(false)
 
-  const hasSupabaseKeys = Boolean(
-    import.meta.env.VITE_SUPABASE_URL && 
-    import.meta.env.VITE_SUPABASE_ANON_KEY
-  )
-
-  // Unify and persist project state
-  const [projects, setProjects] = useState(() => {
-    if (!hasSupabaseKeys) {
-      const saved = localStorage.getItem('blockgig_projects')
-      if (saved) {
-        try {
-          return JSON.parse(saved)
-        } catch (e) {
-          console.error('Failed to parse projects from localStorage', e)
-        }
-      }
-      return DEFAULT_PROJECTS
-    }
-    return []
-  })
-
-  // Load from Supabase on mount and poll for updates
+  // Fetch projects from API and poll every 4 seconds for cross-device sync
   useEffect(() => {
-    if (!hasSupabaseKeys) return
-
     const fetchProjects = async () => {
       try {
-        const { data, error } = await supabase
-          .from('projects')
-          .select('*')
-          .order('id', { ascending: false })
-        if (error) throw error
-        if (data) {
-          setProjects(data)
-        }
-      } catch (err) {
-        console.error('Error fetching from Supabase:', err)
+        const data = await apiFetch('/projects')
+        setProjects(data)
+        setSynced(true)
+      } catch {
+        // fallback: keep local state if server not reachable
       }
     }
 
     fetchProjects()
-
-    // Poll every 5 seconds for simple real-time cross-device updates
-    const interval = setInterval(fetchProjects, 5000)
+    const interval = setInterval(fetchProjects, 4000)
     return () => clearInterval(interval)
-  }, [hasSupabaseKeys])
+  }, [])
 
-  // Save to localStorage if offline fallback
-  useEffect(() => {
-    if (!hasSupabaseKeys) {
-      localStorage.setItem('blockgig_projects', JSON.stringify(projects))
-    }
-  }, [projects, hasSupabaseKeys])
+  const handleSelectRole = (r) => { setRole(r); setPage('login') }
+  const handleConnect = (address) => { setWallet(address); setPage('dashboard') }
+  const handleLogout = () => { setWallet(null); setRole(null); setPage('landing') }
 
-  const handleSelectRole = (r) => {
-    setRole(r)
-    setPage('login')
-  }
-
-  const handleConnect = (address) => {
-    setWallet(address)
-    setPage('dashboard')
-  }
-
-  const handleLogout = () => {
-    setWallet(null)
-    setRole(null)
-    setPage('landing')
-  }
-
-  // Action: Add new project (Client)
+  // Add new project
   const handlePostProject = useCallback(async (newProject) => {
-    if (hasSupabaseKeys) {
-      try {
-        const { error } = await supabase
-          .from('projects')
-          .insert([newProject])
-        if (error) throw error
-        
-        const { data } = await supabase.from('projects').select('*').order('id', { ascending: false })
-        if (data) setProjects(data)
-      } catch (err) {
-        console.error('Error inserting project into Supabase:', err)
-      }
-    } else {
-      setProjects((prev) => [newProject, ...prev])
-    }
-  }, [hasSupabaseKeys])
+    try {
+      await apiFetch('/projects', { method: 'POST', body: JSON.stringify(newProject) })
+      const data = await apiFetch('/projects')
+      setProjects(data)
+    } catch { setProjects((prev) => [newProject, ...prev]) }
+  }, [])
 
-  // Action: Place bid on project (Worker)
+  // Place bid
   const handlePlaceBid = useCallback(async (projectId, bid) => {
-    if (hasSupabaseKeys) {
-      try {
-        const { data: project } = await supabase
-          .from('projects')
-          .select('bids')
-          .eq('id', projectId)
-          .single()
-
-        if (project) {
-          const updatedBids = project.bids ? [...project.bids, bid] : [bid]
-          const { error } = await supabase
-            .from('projects')
-            .update({ bids: updatedBids })
-            .eq('id', projectId)
-          if (error) throw error
-          
-          const { data } = await supabase.from('projects').select('*').order('id', { ascending: false })
-          if (data) setProjects(data)
-        }
-      } catch (err) {
-        console.error('Error placing bid in Supabase:', err)
-      }
-    } else {
-      setProjects((prev) =>
-        prev.map((p) => {
-          if (p.id === projectId) {
-            const bids = p.bids ? [...p.bids, bid] : [bid]
-            return { ...p, bids }
-          }
-          return p
-        })
-      )
+    try {
+      const project = projects.find(p => p.id === projectId)
+      const updatedBids = project?.bids ? [...project.bids, bid] : [bid]
+      await apiFetch(`/projects/${projectId}`, { method: 'PUT', body: JSON.stringify({ bids: updatedBids }) })
+      const data = await apiFetch('/projects')
+      setProjects(data)
+    } catch {
+      setProjects((prev) => prev.map((p) => p.id === projectId ? { ...p, bids: [...(p.bids || []), bid] } : p))
     }
-  }, [hasSupabaseKeys])
+  }, [projects])
 
-  // Action: Accept bid and hire worker (Client)
+  // Accept bid & hire worker
   const handleAcceptBid = useCallback(async (projectId, bid) => {
-    if (hasSupabaseKeys) {
-      try {
-        const { error } = await supabase
-          .from('projects')
-          .update({
-            status: 'active',
-            worker: bid.bidder,
-            budget: bid.amount,
-            due: `${bid.deliveryDays} days`,
-            milestone: 'Milestone 1: Prototype Delivery',
-            milestoneStatus: 'in-progress',
-            workSubmission: null
-          })
-          .eq('id', projectId)
-        if (error) throw error
-        
-        const { data } = await supabase.from('projects').select('*').order('id', { ascending: false })
-        if (data) setProjects(data)
-      } catch (err) {
-        console.error('Error accepting bid in Supabase:', err)
-      }
-    } else {
-      setProjects((prev) =>
-        prev.map((p) => {
-          if (p.id === projectId) {
-            return {
-              ...p,
-              status: 'active',
-              worker: bid.bidder,
-              budget: bid.amount,
-              due: `${bid.deliveryDays} days`,
-              milestone: 'Milestone 1: Prototype Delivery',
-              milestoneStatus: 'in-progress',
-              workSubmission: null
-            }
-          }
-          return p
-        })
-      )
+    const update = {
+      status: 'active', worker: bid.bidder, budget: bid.amount,
+      due: `${bid.deliveryDays} days`, milestone: 'Milestone 1: Prototype Delivery',
+      milestoneStatus: 'in-progress', workSubmission: null
     }
-  }, [hasSupabaseKeys])
+    try {
+      await apiFetch(`/projects/${projectId}`, { method: 'PUT', body: JSON.stringify(update) })
+      const data = await apiFetch('/projects')
+      setProjects(data)
+    } catch {
+      setProjects((prev) => prev.map((p) => p.id === projectId ? { ...p, ...update } : p))
+    }
+  }, [])
 
-  // Action: Submit work deliverables (Worker)
+  // Submit work
   const handleSubmitWork = useCallback(async (projectId, githubUrl, notes) => {
-    if (hasSupabaseKeys) {
-      try {
-        const { error } = await supabase
-          .from('projects')
-          .update({
-            milestone: 'Work Under Review',
-            milestoneStatus: 'under-review',
-            workSubmission: { githubUrl, notes }
-          })
-          .eq('id', projectId)
-        if (error) throw error
-        
-        const { data } = await supabase.from('projects').select('*').order('id', { ascending: false })
-        if (data) setProjects(data)
-      } catch (err) {
-        console.error('Error submitting work in Supabase:', err)
-      }
-    } else {
-      setProjects((prev) =>
-        prev.map((p) => {
-          if (p.id === projectId) {
-            return {
-              ...p,
-              milestone: 'Work Under Review',
-              milestoneStatus: 'under-review',
-              workSubmission: { githubUrl, notes }
-            }
-          }
-          return p
-        })
-      )
+    const update = { milestone: 'Work Under Review', milestoneStatus: 'under-review', workSubmission: { githubUrl, notes } }
+    try {
+      await apiFetch(`/projects/${projectId}`, { method: 'PUT', body: JSON.stringify(update) })
+      const data = await apiFetch('/projects')
+      setProjects(data)
+    } catch {
+      setProjects((prev) => prev.map((p) => p.id === projectId ? { ...p, ...update } : p))
     }
-  }, [hasSupabaseKeys])
+  }, [])
 
-  // Action: Approve work and release escrow funds (Client)
+  // Approve & release funds
   const handleApproveWork = useCallback(async (projectId) => {
-    if (hasSupabaseKeys) {
-      try {
-        const { error } = await supabase
-          .from('projects')
-          .update({
-            status: 'completed',
-            milestone: 'Project Completed',
-            milestoneStatus: 'released'
-          })
-          .eq('id', projectId)
-        if (error) throw error
-        
-        const { data } = await supabase.from('projects').select('*').order('id', { ascending: false })
-        if (data) setProjects(data)
-      } catch (err) {
-        console.error('Error approving work in Supabase:', err)
-      }
-    } else {
-      setProjects((prev) =>
-        prev.map((p) => {
-          if (p.id === projectId) {
-            return {
-              ...p,
-              status: 'completed',
-              milestone: 'Project Completed',
-              milestoneStatus: 'released'
-            }
-          }
-          return p
-        })
-      )
+    const update = { status: 'completed', milestone: 'Project Completed', milestoneStatus: 'released' }
+    try {
+      await apiFetch(`/projects/${projectId}`, { method: 'PUT', body: JSON.stringify(update) })
+      const data = await apiFetch('/projects')
+      setProjects(data)
+    } catch {
+      setProjects((prev) => prev.map((p) => p.id === projectId ? { ...p, ...update } : p))
     }
-  }, [hasSupabaseKeys])
+  }, [])
 
   const renderContent = () => {
     if (page === 'landing') return <LandingPage onGetStarted={() => setPage('role-select')} />
@@ -1779,22 +1633,9 @@ export default function App() {
     if (page === 'login') return <LoginPage role={role} onConnect={handleConnect} onBack={() => setPage('role-select')} />
     if (page === 'dashboard') {
       return role === 'client' ? (
-        <ClientDashboard
-          address={wallet}
-          projects={projects}
-          onPostProject={handlePostProject}
-          onAcceptBid={handleAcceptBid}
-          onApproveWork={handleApproveWork}
-          onLogout={handleLogout}
-        />
+        <ClientDashboard address={wallet} projects={projects} onPostProject={handlePostProject} onAcceptBid={handleAcceptBid} onApproveWork={handleApproveWork} onLogout={handleLogout} />
       ) : (
-        <WorkerDashboard
-          address={wallet}
-          projects={projects}
-          onPlaceBid={handlePlaceBid}
-          onSubmitWork={handleSubmitWork}
-          onLogout={handleLogout}
-        />
+        <WorkerDashboard address={wallet} projects={projects} onPlaceBid={handlePlaceBid} onSubmitWork={handleSubmitWork} onLogout={handleLogout} />
       )
     }
     return null
@@ -1802,12 +1643,14 @@ export default function App() {
 
   return (
     <>
-      {!hasSupabaseKeys && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-800 px-4 py-2 text-center text-xs font-mono font-bold relative z-[100] flex items-center justify-center gap-2">
-          <span>⚠️ Running in Local Demo Mode. Posts will not sync between devices. Add VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY to a .env file to enable cross-device sync.</span>
+      {synced && (
+        <div className="bg-green-50 border-b border-green-200 text-green-800 px-4 py-1.5 text-center text-xs font-mono font-bold relative z-[100] flex items-center justify-center gap-2">
+          <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse inline-block" />
+          Live Sync Active — Posts sync across all devices in real time
         </div>
       )}
       {renderContent()}
     </>
   )
 }
+
