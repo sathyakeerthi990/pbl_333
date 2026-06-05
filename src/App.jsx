@@ -1,4 +1,6 @@
-import React, { useState, useCallback } from 'react'
+import React, { useState, useCallback, useEffect } from 'react'
+import { supabase } from './supabaseClient'
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ICONS
@@ -1529,22 +1531,59 @@ export default function App() {
   const [role, setRole] = useState(null)   // 'client' | 'worker'
   const [wallet, setWallet] = useState(null)
 
+  const hasSupabaseKeys = Boolean(
+    import.meta.env.VITE_SUPABASE_URL && 
+    import.meta.env.VITE_SUPABASE_ANON_KEY
+  )
+
   // Unify and persist project state
   const [projects, setProjects] = useState(() => {
-    const saved = localStorage.getItem('blockgig_projects')
-    if (saved) {
-      try {
-        return JSON.parse(saved)
-      } catch (e) {
-        console.error('Failed to parse projects from localStorage', e)
+    if (!hasSupabaseKeys) {
+      const saved = localStorage.getItem('blockgig_projects')
+      if (saved) {
+        try {
+          return JSON.parse(saved)
+        } catch (e) {
+          console.error('Failed to parse projects from localStorage', e)
+        }
       }
+      return DEFAULT_PROJECTS
     }
-    return DEFAULT_PROJECTS
+    return []
   })
 
-  React.useEffect(() => {
-    localStorage.setItem('blockgig_projects', JSON.stringify(projects))
-  }, [projects])
+  // Load from Supabase on mount and poll for updates
+  useEffect(() => {
+    if (!hasSupabaseKeys) return
+
+    const fetchProjects = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('projects')
+          .select('*')
+          .order('id', { ascending: false })
+        if (error) throw error
+        if (data) {
+          setProjects(data)
+        }
+      } catch (err) {
+        console.error('Error fetching from Supabase:', err)
+      }
+    }
+
+    fetchProjects()
+
+    // Poll every 5 seconds for simple real-time cross-device updates
+    const interval = setInterval(fetchProjects, 5000)
+    return () => clearInterval(interval)
+  }, [hasSupabaseKeys])
+
+  // Save to localStorage if offline fallback
+  useEffect(() => {
+    if (!hasSupabaseKeys) {
+      localStorage.setItem('blockgig_projects', JSON.stringify(projects))
+    }
+  }, [projects, hasSupabaseKeys])
 
   const handleSelectRole = (r) => {
     setRole(r)
@@ -1563,30 +1602,68 @@ export default function App() {
   }
 
   // Action: Add new project (Client)
-  const handlePostProject = useCallback((newProject) => {
-    setProjects((prev) => [newProject, ...prev])
-  }, [])
+  const handlePostProject = useCallback(async (newProject) => {
+    if (hasSupabaseKeys) {
+      try {
+        const { error } = await supabase
+          .from('projects')
+          .insert([newProject])
+        if (error) throw error
+        
+        const { data } = await supabase.from('projects').select('*').order('id', { ascending: false })
+        if (data) setProjects(data)
+      } catch (err) {
+        console.error('Error inserting project into Supabase:', err)
+      }
+    } else {
+      setProjects((prev) => [newProject, ...prev])
+    }
+  }, [hasSupabaseKeys])
 
   // Action: Place bid on project (Worker)
-  const handlePlaceBid = useCallback((projectId, bid) => {
-    setProjects((prev) =>
-      prev.map((p) => {
-        if (p.id === projectId) {
-          const bids = p.bids ? [...p.bids, bid] : [bid]
-          return { ...p, bids }
+  const handlePlaceBid = useCallback(async (projectId, bid) => {
+    if (hasSupabaseKeys) {
+      try {
+        const { data: project } = await supabase
+          .from('projects')
+          .select('bids')
+          .eq('id', projectId)
+          .single()
+
+        if (project) {
+          const updatedBids = project.bids ? [...project.bids, bid] : [bid]
+          const { error } = await supabase
+            .from('projects')
+            .update({ bids: updatedBids })
+            .eq('id', projectId)
+          if (error) throw error
+          
+          const { data } = await supabase.from('projects').select('*').order('id', { ascending: false })
+          if (data) setProjects(data)
         }
-        return p
-      })
-    )
-  }, [])
+      } catch (err) {
+        console.error('Error placing bid in Supabase:', err)
+      }
+    } else {
+      setProjects((prev) =>
+        prev.map((p) => {
+          if (p.id === projectId) {
+            const bids = p.bids ? [...p.bids, bid] : [bid]
+            return { ...p, bids }
+          }
+          return p
+        })
+      )
+    }
+  }, [hasSupabaseKeys])
 
   // Action: Accept bid and hire worker (Client)
-  const handleAcceptBid = useCallback((projectId, bid) => {
-    setProjects((prev) =>
-      prev.map((p) => {
-        if (p.id === projectId) {
-          return {
-            ...p,
+  const handleAcceptBid = useCallback(async (projectId, bid) => {
+    if (hasSupabaseKeys) {
+      try {
+        const { error } = await supabase
+          .from('projects')
+          .update({
             status: 'active',
             worker: bid.bidder,
             budget: bid.amount,
@@ -1594,70 +1671,143 @@ export default function App() {
             milestone: 'Milestone 1: Prototype Delivery',
             milestoneStatus: 'in-progress',
             workSubmission: null
+          })
+          .eq('id', projectId)
+        if (error) throw error
+        
+        const { data } = await supabase.from('projects').select('*').order('id', { ascending: false })
+        if (data) setProjects(data)
+      } catch (err) {
+        console.error('Error accepting bid in Supabase:', err)
+      }
+    } else {
+      setProjects((prev) =>
+        prev.map((p) => {
+          if (p.id === projectId) {
+            return {
+              ...p,
+              status: 'active',
+              worker: bid.bidder,
+              budget: bid.amount,
+              due: `${bid.deliveryDays} days`,
+              milestone: 'Milestone 1: Prototype Delivery',
+              milestoneStatus: 'in-progress',
+              workSubmission: null
+            }
           }
-        }
-        return p
-      })
-    )
-  }, [])
+          return p
+        })
+      )
+    }
+  }, [hasSupabaseKeys])
 
   // Action: Submit work deliverables (Worker)
-  const handleSubmitWork = useCallback((projectId, githubUrl, notes) => {
-    setProjects((prev) =>
-      prev.map((p) => {
-        if (p.id === projectId) {
-          return {
-            ...p,
+  const handleSubmitWork = useCallback(async (projectId, githubUrl, notes) => {
+    if (hasSupabaseKeys) {
+      try {
+        const { error } = await supabase
+          .from('projects')
+          .update({
             milestone: 'Work Under Review',
             milestoneStatus: 'under-review',
             workSubmission: { githubUrl, notes }
+          })
+          .eq('id', projectId)
+        if (error) throw error
+        
+        const { data } = await supabase.from('projects').select('*').order('id', { ascending: false })
+        if (data) setProjects(data)
+      } catch (err) {
+        console.error('Error submitting work in Supabase:', err)
+      }
+    } else {
+      setProjects((prev) =>
+        prev.map((p) => {
+          if (p.id === projectId) {
+            return {
+              ...p,
+              milestone: 'Work Under Review',
+              milestoneStatus: 'under-review',
+              workSubmission: { githubUrl, notes }
+            }
           }
-        }
-        return p
-      })
-    )
-  }, [])
+          return p
+        })
+      )
+    }
+  }, [hasSupabaseKeys])
 
   // Action: Approve work and release escrow funds (Client)
-  const handleApproveWork = useCallback((projectId) => {
-    setProjects((prev) =>
-      prev.map((p) => {
-        if (p.id === projectId) {
-          return {
-            ...p,
+  const handleApproveWork = useCallback(async (projectId) => {
+    if (hasSupabaseKeys) {
+      try {
+        const { error } = await supabase
+          .from('projects')
+          .update({
             status: 'completed',
             milestone: 'Project Completed',
             milestoneStatus: 'released'
+          })
+          .eq('id', projectId)
+        if (error) throw error
+        
+        const { data } = await supabase.from('projects').select('*').order('id', { ascending: false })
+        if (data) setProjects(data)
+      } catch (err) {
+        console.error('Error approving work in Supabase:', err)
+      }
+    } else {
+      setProjects((prev) =>
+        prev.map((p) => {
+          if (p.id === projectId) {
+            return {
+              ...p,
+              status: 'completed',
+              milestone: 'Project Completed',
+              milestoneStatus: 'released'
+            }
           }
-        }
-        return p
-      })
-    )
-  }, [])
+          return p
+        })
+      )
+    }
+  }, [hasSupabaseKeys])
 
-  if (page === 'landing') return <LandingPage onGetStarted={() => setPage('role-select')} />
-  if (page === 'role-select') return <RoleSelectPage onSelectRole={handleSelectRole} onBack={() => setPage('landing')} />
-  if (page === 'login') return <LoginPage role={role} onConnect={handleConnect} onBack={() => setPage('role-select')} />
-  if (page === 'dashboard') {
-    return role === 'client' ? (
-      <ClientDashboard
-        address={wallet}
-        projects={projects}
-        onPostProject={handlePostProject}
-        onAcceptBid={handleAcceptBid}
-        onApproveWork={handleApproveWork}
-        onLogout={handleLogout}
-      />
-    ) : (
-      <WorkerDashboard
-        address={wallet}
-        projects={projects}
-        onPlaceBid={handlePlaceBid}
-        onSubmitWork={handleSubmitWork}
-        onLogout={handleLogout}
-      />
-    )
+  const renderContent = () => {
+    if (page === 'landing') return <LandingPage onGetStarted={() => setPage('role-select')} />
+    if (page === 'role-select') return <RoleSelectPage onSelectRole={handleSelectRole} onBack={() => setPage('landing')} />
+    if (page === 'login') return <LoginPage role={role} onConnect={handleConnect} onBack={() => setPage('role-select')} />
+    if (page === 'dashboard') {
+      return role === 'client' ? (
+        <ClientDashboard
+          address={wallet}
+          projects={projects}
+          onPostProject={handlePostProject}
+          onAcceptBid={handleAcceptBid}
+          onApproveWork={handleApproveWork}
+          onLogout={handleLogout}
+        />
+      ) : (
+        <WorkerDashboard
+          address={wallet}
+          projects={projects}
+          onPlaceBid={handlePlaceBid}
+          onSubmitWork={handleSubmitWork}
+          onLogout={handleLogout}
+        />
+      )
+    }
+    return null
   }
 
-  return null
+  return (
+    <>
+      {!hasSupabaseKeys && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-800 px-4 py-2 text-center text-xs font-mono font-bold relative z-[100] flex items-center justify-center gap-2">
+          <span>⚠️ Running in Local Demo Mode. Posts will not sync between devices. Add VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY to a .env file to enable cross-device sync.</span>
+        </div>
+      )}
+      {renderContent()}
+    </>
+  )
 }
