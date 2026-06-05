@@ -531,25 +531,27 @@ function LoginPage({ role, onConnect, onBack }) {
 
           {/* MetaMask connect box */}
           <div className="border border-gray-200 p-8 bg-white mb-4">
-            {!isClient && (
-              <div className="mb-6 pb-6 border-b border-gray-100">
-                <label className="block font-mono text-xs tracking-widest uppercase text-gray-600 mb-2 font-bold">Your Specialty / Type</label>
-                <select
-                  value={selectedCategory}
-                  onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="w-full border border-gray-200 px-4 py-3 font-mono text-sm bg-white focus:outline-none focus:border-navy transition-colors cursor-pointer font-bold text-navy"
-                >
-                  <option value="Development">💻 Development (Dev)</option>
-                  <option value="Design">🎨 Design (UX/UI)</option>
-                  <option value="Security">🔒 Security (Auditing)</option>
-                  <option value="Content">✍️ Content &amp; Writing</option>
-                  <option value="Marketing">📈 Marketing</option>
-                </select>
-                <p className="font-mono text-[10px] text-gray-400 mt-1.5 leading-relaxed">
-                  As a worker, you will only see and be assigned projects that match this category.
-                </p>
-              </div>
-            )}
+            <div className="mb-6 pb-6 border-b border-gray-100">
+              <label className="block font-mono text-xs tracking-widest uppercase text-gray-600 mb-2 font-bold">
+                {isClient ? 'Client / Hiring Category' : 'Your Specialty / Type'}
+              </label>
+              <select
+                value={selectedCategory}
+                onChange={(e) => setSelectedCategory(e.target.value)}
+                className="w-full border border-gray-200 px-4 py-3 font-mono text-sm bg-white focus:outline-none focus:border-navy transition-colors cursor-pointer font-bold text-navy"
+              >
+                <option value="Development">💻 Development (Dev)</option>
+                <option value="Design">🎨 Design (UX/UI)</option>
+                <option value="Security">🔒 Security (Auditing)</option>
+                <option value="Content">✍️ Content &amp; Writing</option>
+                <option value="Marketing">📈 Marketing</option>
+              </select>
+              <p className="font-mono text-[10px] text-gray-400 mt-1.5 leading-relaxed">
+                {isClient
+                  ? 'Your posted projects will be categorized under this type and visible only to dedicated freelancers of this category.'
+                  : 'As a worker, you will only see and be assigned projects that match this category.'}
+              </p>
+            </div>
             <div className="flex items-center gap-4 mb-6">
               <MetaMaskIcon />
               <div>
@@ -638,7 +640,7 @@ const STATUS_STYLE = {
   completed: 'bg-green-50 text-green-700 border border-green-200',
 }
 
-function ClientDashboard({ address, projects, onPostProject, onAcceptBid, onApproveWork, onLogout }) {
+function ClientDashboard({ address, projects, clientCategory, onPostProject, onAcceptBid, onApproveWork, onLogout }) {
   const [showPost, setShowPost] = useState(false)
   const [manageProject, setManageProject] = useState(null)
 
@@ -648,7 +650,6 @@ function ClientDashboard({ address, projects, onPostProject, onAcceptBid, onAppr
   const [postDeadline, setPostDeadline] = useState('')
   const [postTags, setPostTags] = useState('')
   const [postDesc, setPostDesc] = useState('')
-  const [postCategory, setPostCategory] = useState('Development')
   const [postError, setPostError] = useState('')
 
   // Filter projects by current client wallet address
@@ -687,7 +688,7 @@ function ClientDashboard({ address, projects, onPostProject, onAcceptBid, onAppr
       milestone: 'Awaiting Start',
       bids: [],
       due: postDeadline.trim() || '—',
-      category: postCategory,
+      category: clientCategory,
       tags: postTags
         ? postTags.split(',').map((t) => t.trim()).filter(Boolean)
         : ['Web3', 'Development'],
@@ -704,7 +705,6 @@ function ClientDashboard({ address, projects, onPostProject, onAcceptBid, onAppr
     setPostDeadline('')
     setPostTags('')
     setPostDesc('')
-    setPostCategory('Development')
     setShowPost(false)
   }
 
@@ -721,7 +721,7 @@ function ClientDashboard({ address, projects, onPostProject, onAcceptBid, onAppr
           <Logo />
           <div className="hidden md:flex items-center gap-2">
             <div className="font-mono text-xs tracking-widest uppercase text-navy font-bold border border-navy/30 px-3 py-1.5">
-              Project Hoster
+              Project Hoster · {clientCategory}
             </div>
           </div>
           <div className="flex items-center gap-4">
@@ -744,7 +744,7 @@ function ClientDashboard({ address, projects, onPostProject, onAcceptBid, onAppr
         {/* Header */}
         <div className="flex items-start justify-between mb-10">
           <div>
-            <div className="font-mono text-xs tracking-widest uppercase text-gray-400 mb-1">Client Dashboard</div>
+            <div className="font-mono text-xs tracking-widest uppercase text-gray-400 mb-1">Client Dashboard ({clientCategory})</div>
             <h1 className="font-bold text-3xl text-gray-900">My Projects</h1>
           </div>
           <button
@@ -906,17 +906,12 @@ function ClientDashboard({ address, projects, onPostProject, onAcceptBid, onAppr
 
               <div>
                 <label className="block font-mono text-xs tracking-widest uppercase text-gray-600 mb-1.5">Project Category</label>
-                <select
-                  value={postCategory}
-                  onChange={(e) => setPostCategory(e.target.value)}
-                  className="w-full border border-gray-200 px-4 py-3 font-mono text-sm bg-white focus:outline-none focus:border-navy transition-colors cursor-pointer"
-                >
-                  <option value="Development">Development</option>
-                  <option value="Design">Design</option>
-                  <option value="Security">Security</option>
-                  <option value="Content">Content &amp; Writing</option>
-                  <option value="Marketing">Marketing</option>
-                </select>
+                <div className="w-full border border-gray-200 bg-gray-50 px-4 py-3 font-mono text-sm text-navy font-bold uppercase tracking-wider">
+                  🎯 {clientCategory} (Locked to your profile category)
+                </div>
+                <p className="font-mono text-[10px] text-gray-400 mt-1">
+                  This project will only be visible to freelancers specializing in <strong>{clientCategory}</strong>.
+                </p>
               </div>
             </div>
             <div className="flex gap-3 mt-6">
@@ -1612,6 +1607,7 @@ export default function App() {
   const [role, setRole] = useState(null)   // 'client' | 'worker'
   const [wallet, setWallet] = useState(null)
   const [workerCategory, setWorkerCategory] = useState('Development')
+  const [clientCategory, setClientCategory] = useState('Development')
   const [projects, setProjects] = useState(DEFAULT_PROJECTS)
   const [synced, setSynced] = useState(false)
 
@@ -1636,7 +1632,11 @@ export default function App() {
   const handleConnect = (address, category) => {
     setWallet(address)
     if (category) {
-      setWorkerCategory(category)
+      if (role === 'client') {
+        setClientCategory(category)
+      } else {
+        setWorkerCategory(category)
+      }
     }
     setPage('dashboard')
   }
@@ -1644,6 +1644,7 @@ export default function App() {
     setWallet(null)
     setRole(null)
     setWorkerCategory('Development')
+    setClientCategory('Development')
     setPage('landing')
   }
 
@@ -1715,7 +1716,7 @@ export default function App() {
     if (page === 'login') return <LoginPage role={role} onConnect={handleConnect} onBack={() => setPage('role-select')} />
     if (page === 'dashboard') {
       return role === 'client' ? (
-        <ClientDashboard address={wallet} projects={projects} onPostProject={handlePostProject} onAcceptBid={handleAcceptBid} onApproveWork={handleApproveWork} onLogout={handleLogout} />
+        <ClientDashboard address={wallet} projects={projects} clientCategory={clientCategory} onPostProject={handlePostProject} onAcceptBid={handleAcceptBid} onApproveWork={handleApproveWork} onLogout={handleLogout} />
       ) : (
         <WorkerDashboard address={wallet} projects={projects} workerCategory={workerCategory} onPlaceBid={handlePlaceBid} onSubmitWork={handleSubmitWork} onLogout={handleLogout} />
       )
