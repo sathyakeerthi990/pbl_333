@@ -1,5 +1,4 @@
 import React, { useState, useCallback, useEffect } from 'react'
-import { supabase } from './supabaseClient'
 
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1610,6 +1609,7 @@ export default function App() {
   const [clientCategory, setClientCategory] = useState('Development')
   const [projects, setProjects] = useState(DEFAULT_PROJECTS)
   const [synced, setSynced] = useState(false)
+  const [serverOnline, setServerOnline] = useState(true)
 
   // Fetch projects from API and poll every 4 seconds for cross-device sync
   useEffect(() => {
@@ -1618,8 +1618,10 @@ export default function App() {
         const data = await apiFetch('/projects')
         setProjects(data)
         setSynced(true)
+        setServerOnline(true)
       } catch {
         // fallback: keep local state if server not reachable
+        setServerOnline(false)
       }
     }
 
@@ -1726,7 +1728,13 @@ export default function App() {
 
   return (
     <>
-      {synced && (
+      {!serverOnline && (
+        <div className="bg-red-50 border-b border-red-300 text-red-800 px-4 py-2 text-center text-xs font-mono font-bold relative z-[100] flex items-center justify-center gap-2">
+          <span className="w-2 h-2 bg-red-500 rounded-full inline-block" />
+          ⚠ API server offline — posted jobs will not be saved. Run <code className="bg-red-100 px-1 mx-1">npm run server</code> in a separate terminal, then refresh.
+        </div>
+      )}
+      {synced && serverOnline && (
         <div className="bg-green-50 border-b border-green-200 text-green-800 px-4 py-1.5 text-center text-xs font-mono font-bold relative z-[100] flex items-center justify-center gap-2">
           <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse inline-block" />
           Live Sync Active — Posts sync across all devices in real time
