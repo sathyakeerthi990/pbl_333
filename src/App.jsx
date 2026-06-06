@@ -1609,7 +1609,7 @@ export default function App() {
   const [clientCategory, setClientCategory] = useState('Development')
   const [projects, setProjects] = useState(DEFAULT_PROJECTS)
   const [synced, setSynced] = useState(false)
-  const [serverOnline, setServerOnline] = useState(true)
+  const [serverOnline, setServerOnline] = useState(null) // null=unknown, true=online, false=offline
 
   // Fetch projects from API and poll every 4 seconds for cross-device sync
   useEffect(() => {
@@ -1728,13 +1728,13 @@ export default function App() {
 
   return (
     <>
-      {!serverOnline && (
+      {serverOnline === false && (
         <div className="bg-red-50 border-b border-red-300 text-red-800 px-4 py-2 text-center text-xs font-mono font-bold relative z-[100] flex items-center justify-center gap-2">
           <span className="w-2 h-2 bg-red-500 rounded-full inline-block" />
-          ⚠ API server offline — posted jobs will not be saved. Run <code className="bg-red-100 px-1 mx-1">npm run server</code> in a separate terminal, then refresh.
+          ⚠ API server offline — run <code className="bg-red-100 px-1 mx-1 font-mono">npm run server</code> in your project folder, then refresh.
         </div>
       )}
-      {synced && serverOnline && (
+      {synced && serverOnline === true && (
         <div className="bg-green-50 border-b border-green-200 text-green-800 px-4 py-1.5 text-center text-xs font-mono font-bold relative z-[100] flex items-center justify-center gap-2">
           <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse inline-block" />
           Live Sync Active — Posts sync across all devices in real time
